@@ -9,10 +9,11 @@ Projet : step2
 @date: 28/06/2025
 '''
 import json
+import os
 
 JSON_FILE = "../dataJson/oulad-data.json"
 URL = "https://loria.ovh/post"
-TOKEN ="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzZXJ2aWNlX2tleSI6ImF6aW0ifQ._CMXo2uhqxXnvzrQF6QC_7BCkfa3jknxBPjd7_jN5do"
+#TOKEN = os.getenv("API_TOKEN") 
 import requests
 
 def send_xapi_statement():
