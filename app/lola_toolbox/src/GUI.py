@@ -27,23 +27,23 @@ class Window:
         self.layout_lines = [
             [
                 sg.Text("Select a Bordereau file", size=(25, 1)),
-                sg.InputText(),
+                sg.InputText(key="-BORDEREAU-"),
                 sg.FileBrowse(
-                    file_types=(("All files", "*"),), key="bordereau_path_file"
+                    file_types=(("All files", "*"),), key="bordereau_path_file", target="-BORDEREAU-"
                 ),
             ],
             [
                 sg.Text("Select a Dataset", size=(25, 1)),
-                sg.InputText(),
+                sg.InputText(key="-DATASET-"),
                 sg.FileBrowse(
-                    file_types=(("All files", "*"),), key="dataset_path_file"
+                    file_types=(("All files", "*"),),target="-DATASET-"
                 ),
             ],
             [
                 sg.Text("Where to store encrypted file", size=(25, 1)),
-                sg.InputText(),
+                sg.InputText(key="-OUTPUT-"),
                 sg.FileSaveAs(
-                    file_types=(("All files", "*.*"),), key="output_encrypted_path_file"
+                    file_types=(("All files", "*.*"),), target="-OUTPUT-"
                 ),
             ],
         ]
@@ -74,10 +74,10 @@ class Window:
             ],
             [
                 sg.Text("Where to store encrypted file", size=(25, 1)),
-                sg.InputText(),
+                sg.InputText(key="-OUTPUT-TRANSFERT-"),
                 sg.FileSaveAs(
                     file_types=(("All files", "*.*"),),
-                    key="output_encrypted_path_file_transfert",
+                    target="-OUTPUT-TRANSFERT-",
                 ),
             ],
             [
@@ -193,14 +193,14 @@ class Window:
 
     def _handle_transfert_encrypt(self):
         lst_files = self.sg_window["-FILELIST-"].get_list_values()
-        if not self.values["output_encrypted_path_file_transfert"]:
+        if not self.values["-OUTPUT-TRANSFERT-"]:
             sg.popup_error("Please select an output path for the encrypted file", font=self.font)
             return
         self.encrypt_event(
             progress_bar_tag="progress_bar_transfert",
             progress_step_tag="progress_step_transfert",
             transfer_to_sftp_button_tag="Button-transfer_transfert",
-            output="output_encrypted_path_file_transfert",
+            output="-OUTPUT-TRANSFERT-",
             multiples_files=lst_files,
             filetype="file",
         )
@@ -228,11 +228,11 @@ class Window:
             if self.event == "Button-encrypt":
                 self.encrypt_event(
                     progress_bar_tag="progress",
-                    output="output_encrypted_path_file",
+                    output="-OUTPUT-",
                     progress_step_tag="progress_step",
                     transfer_to_sftp_button_tag="Button-transfer",
-                    bordereau="bordereau_path_file",
-                    dataset="dataset_path_file",
+                    bordereau="-BORDEREAU-",
+                    dataset="-DATASET-",
                     filetype="xapi",
                 )
             elif self.event == "Button-transfer":
@@ -327,7 +327,17 @@ class Window:
                     
                 multiples_files = [dataset, bordereau]
 
-            self.output_file = Path(self.values[output])
+            output_path = self.values.get(output, "").strip()
+
+            if not output_path:
+                sg.popup_error("Please select an output file", font=self.font)
+                return
+
+            self.output_file = Path(output_path)
+
+            if not self.output_file.parent.is_dir():
+                sg.popup_error("Output directory does not exist", font=self.font)
+                return
 
             # First step: compression
             progression_step.update("Compressing")

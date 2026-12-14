@@ -9,7 +9,8 @@ import cryptncompress.crypto
 Module used to crypt/decrypt files
 """
 
-PUBLICKEY = b"""
+PUBLICKEY = b"""-----BEGIN CERTIFICATE-----
+-----END CERTIFICATE-----
 """
 
 
