@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: all check-prereqs configure certs deploy clean status logs up help reset-db
+.PHONY: all check-prereqs configure certs deploy clean status logs up update help reset-db
 
 DOCKER_GROUP_ID := $(shell which getent >/dev/null 2>&1 && getent group docker | cut -d: -f3)
 ifeq ($(DOCKER_GROUP_ID),)
@@ -69,16 +69,33 @@ deploy: configure certs ## Start the application and run migrations/fixtures
 	DOCKER_GROUP=$(DOCKER_GROUP) docker compose -f docker-compose.local.yml restart hueyconsumer
 	@echo "Waiting for MySQL database to be ready..."
 	@MYSQL_ROOT_PASSWORD=$$(grep '^MYSQL_ROOT_PASSWORD=' ../../app/lolapy/.env | cut -d= -f2); \
-	for i in {1..30}; do \
-		if docker exec local-db-1 mysqladmin ping -uroot -p"$$MYSQL_ROOT_PASSWORD" --silent >/dev/null 2>&1; then \
+	i=0; \
+	ready=0; \
+	while [ "$$i" -lt 30 ]; do \
+		if docker exec local-db-1 mysql -uroot -p"$$MYSQL_ROOT_PASSWORD" -e "SELECT 1" >/dev/null 2>&1; then \
 			echo "Database is ready!"; \
+			ready=1; \
 			break; \
 		fi; \
+		i=$$((i + 1)); \
 		echo "Database not ready yet, waiting..."; \
 		sleep 2; \
-	done
-	@echo "Waiting 10 seconds for database to be ready..."
-	sleep 10
+	done; \
+	if [ "$$ready" -ne 1 ]; then \
+		echo "Database did not become ready in time. Exiting."; \
+		exit 1; \
+	fi
+		@echo "Checking database initialization..."
+	@MYSQL_ROOT_PASSWORD=$$(grep '^MYSQL_ROOT_PASSWORD=' ../../app/lolapy/.env | cut -d= -f2); \
+	DATABASE_NAME=$$(grep '^DATABASE_NAME=' ../../app/lolapy/.env | cut -d= -f2); \
+	TABLE_COUNT=$$(docker exec local-db-1 mysql -uroot -p"$$MYSQL_ROOT_PASSWORD" -N -B \
+		-e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '$$DATABASE_NAME' AND table_type = 'BASE TABLE';" 2>/dev/null) || exit 1; \
+	if [ "$$TABLE_COUNT" -eq 0 ]; then \
+		echo "Database is empty. Initializing..."; \
+		$(MAKE) reset-db || exit 1; \
+	else \
+		echo "Database already contains tables. Skipping initialization."; \
+	fi
 	@echo "Updating database schema..."
 	@DOCKER_GROUP=$(DOCKER_GROUP) docker compose -f docker-compose.local.yml exec -T app bin/console doctrine:schema:update --force || true
 	@echo "Deployment complete! Application is running locally."
@@ -116,6 +133,9 @@ status: ## Display status of running containers
 
 logs: ## Tail logs of running containers
 	DOCKER_GROUP=$(DOCKER_GROUP) docker compose -f docker-compose.local.yml logs -f
+
+sftp-monitor: ## Monitor SFTP uploads and trigger dataset imports
+	@bash sftp.sh
 
 reset-db: ## Drop, recreate database schema and load fixtures 
 	@echo "Running database migrations and fixtures inside app container..."

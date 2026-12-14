@@ -89,7 +89,8 @@ RUN echo "APP_ENV=prod" > /var/www/html/.env \
 RUN rm -f /var/www/html/index.html
 
 # Set proper permissions for web server access
-RUN chown -R www-data:www-data /var/www/html \
+RUN mkdir -p /var/log/apache2 /var/run/apache2 /var/lock/apache2 \
+    && chown -R www-data:www-data /var/www/html /var/log/apache2 /var/run/apache2 /var/lock/apache2\
     && chmod -R 755 /var/www/html
 
 EXPOSE 80 443
