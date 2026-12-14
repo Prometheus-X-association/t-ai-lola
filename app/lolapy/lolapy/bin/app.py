@@ -27,7 +27,12 @@ from lolapy.tools import csrf_guard
 from setup import lolapy_version
 
 flask_app = Flask(__name__)
+
+settings.get()
+flask_app.config["SECRET_KEY"] = os.environ.get("FLASK_SECRET_KEY")
+
 csrf = CSRFProtect()
+flask_app.config["WTF_CSRF_CHECK_DEFAULT"] = False
 csrf.init_app(flask_app)
 csrf_guard.install(flask_app)
 APP_VERSION = lolapy_version

@@ -2,6 +2,7 @@
 import os
 import re
 import sys
+import secrets
 
 # Must match the /tmp/lolauser bind mounts in docker-compose.local.yml.
 # Overridable through LOLA_LOCAL_HOME.
@@ -59,6 +60,17 @@ def update_env_file(sample_path, target_path, updates):
         f.writelines(lines)
     print(f"Generated {target_path}")
 
+def get_or_create_flask_secret(env_path):
+    if os.path.exists(env_path):
+        with open(env_path) as f:
+            for line in f:
+                if line.startswith("FLASK_SECRET_KEY="):
+                    secret = line.split("=", 1)[1].strip()
+                    if secret:
+                        return secret
+
+    return secrets.token_hex(32)
+
 def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.dirname(os.path.dirname(script_dir))
@@ -66,6 +78,7 @@ def main():
     # 1. Generate app/lolapy/.env
     lolapy_sample = os.path.join(project_root, 'app', 'lolapy', '.env.sample')
     lolapy_target = os.path.join(project_root, 'app', 'lolapy', '.env')
+    flask_secret_key = get_or_create_flask_secret(lolapy_target)
     
     dev_default_pwd = os.environ.get('LOCAL_DEV_PASSWORD', 'password')
     lolapy_updates = {
@@ -87,7 +100,7 @@ def main():
         'PDC_RECEIVER_SECRET_KEY': '',
         'PDC_SERVICE_KEY': '',
         'PDC_SECRET_KEY': '',
-        'FLASK_SECRET_KEY': '',
+        'FLASK_SECRET_KEY': flask_secret_key,
         'HTTP_PROXY': '',
     }
     update_env_file(lolapy_sample, lolapy_target, lolapy_updates)

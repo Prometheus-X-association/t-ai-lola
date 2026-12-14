@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import queue
 import tempfile
 import threading
@@ -26,6 +27,10 @@ from lolapy.tools.health import Health
 from flask_wtf.csrf import CSRFProtect
 
 flask_app = Flask(__name__)
+
+settings.get()
+flask_app.config["SECRET_KEY"] = os.environ.get("FLASK_SECRET_KEY")
+
 csrf = CSRFProtect()
 csrf.init_app(flask_app)
 csrf_guard.install(flask_app)
