@@ -129,47 +129,51 @@ class ScenarioController extends AbstractController {
     {
 
         $data = json_decode($request->getContent());
-        $type = "WORKFLOW";
-        $event = "ERROR";
+
+        
 
         if (isset($data->processName) && isset($data->eventTime) && isset($data->workDir)) {
-            $run = $em->getRepository(Run::class)->findOneBy(["hash" => $hash]);
-            $runLogs = $em->getRepository(RunLogs::class)->findOneBy(["nomProcess" => $data->processName, "run" => $run]);
-            $workflow = $em->getRepository(RunLogs::class)->findOneBy(["type" => $type, "event" => $event, "run" => $run ]);
-            if ($workflow) {
-                return new Response(json_encode("The workflow is in error"), Response::HTTP_BAD_REQUEST);
-            } else {
-                    // Si l'objet Process existe, ça veut dire qu'il est soit en 'RUN', soit en 'DONE'
-                    if($runLogs) {
-                        return new Response(json_encode("Unable to return to submit event"), Response::HTTP_BAD_REQUEST);
-                    } else {
-                    // S'il n'exite pas, on crée l'objet Process avec les infos envoyés en paramètres de la requête
-                            if ($run) {
-                                $nvRunLogs = new RunLogs();
-                                $nvRunLogs->setRun($run);
-                                $nvRunLogs->setType(RunLogs::TYPE_PROCESS);
-                                $nvRunLogs->setTime(new \Datetime($data->eventTime));
-                                $nvRunLogs->setWorkdir($data->workDir ?? null);
-                                $nvRunLogs->setStatistic(json_decode(json_encode($data->statistics), true) ?? null);
-                                $nvRunLogs->setNomProcess($data->processName);
-                                    // Si le scénario est à 'COMPLETED', on fait passer le process directement à 'DONE'
-                                    if ($run->getStatus() == "COMPLETED") {
-                                        $nvRunLogs->setEvent(RunLogs::EVENT_DONE);
-                                    // Sinon, il est en 'SUBMIT'
-                                    } else {
-                                        $nvRunLogs->setEvent(RunLogs::EVENT_SUBMIT);
-                                    }
-                                $em->persist($nvRunLogs);
-                                $em->flush();
-                                return new Response(null, Response::HTTP_OK);
-                            } else {
-                                return new Response(json_encode("Hash does not exist"), Response::HTTP_BAD_REQUEST);
-                            }
-                }
-            }
-        } else {
-            return new Response(json_encode("Incorrect data"), Response::HTTP_BAD_REQUEST);
+             return new Response(json_encode("Incorrect data"), Response::HTTP_BAD_REQUEST);
         }
+
+        $run = $em->getRepository(Run::class)->findOneBy(["hash" => $hash]);
+
+         if (!$run) {
+            return new Response(json_encode("Hash does not exist"), Response::HTTP_BAD_REQUEST);
+        }
+
+        $workflow = $em->getRepository(RunLogs::class)->findOneBy(["type" => "WORKFLOW", "event" => "ERROR", "run" => $run ]);   
+
+        if ($workflow) {
+                return new Response(json_encode("The workflow is in error"), Response::HTTP_BAD_REQUEST);
+        }
+        $runLogs = $em->getRepository(RunLogs::class)->findOneBy(["nomProcess" => $data->processName, "run" => $run]);
+           
+           
+        if($runLogs) {
+            return new Response(json_encode("Unable to return to submit event"), Response::HTTP_BAD_REQUEST);
+        } 
+                    
+        $nvRunLogs = new RunLogs();
+        $nvRunLogs->setRun($run);
+        $nvRunLogs->setType(RunLogs::TYPE_PROCESS);
+        $nvRunLogs->setTime(new \Datetime($data->eventTime));
+        $nvRunLogs->setWorkdir($data->workDir ?? null);
+        $nvRunLogs->setStatistic(json_decode(json_encode($data->statistics), true) ?? null);
+        $nvRunLogs->setNomProcess($data->processName);
+
+            // Si le scénario est à 'COMPLETED', on fait passer le process directement à 'DONE'
+        if ($run->getStatus() == "COMPLETED") {
+            $nvRunLogs->setEvent(RunLogs::EVENT_DONE);
+        // Sinon, il est en 'SUBMIT'
+        } else {
+            $nvRunLogs->setEvent(RunLogs::EVENT_SUBMIT);
+        }
+
+        $em->persist($nvRunLogs);
+        $em->flush();
+                              
+        return new Response(null, Response::HTTP_OK);
     }
 
 
