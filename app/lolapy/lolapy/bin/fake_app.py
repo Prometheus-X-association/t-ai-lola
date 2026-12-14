@@ -24,15 +24,15 @@ from lolapy.tools import settings, fixtures
 from lolapy.tools.frontend_api import FrontendRequest
 from lolapy.tools import csrf_guard
 from lolapy.tools.health import Health
-from flask_wtf.csrf import CSRFProtect
+# from flask_wtf.csrf import CSRFProtect
 
 flask_app = Flask(__name__)
 
 settings.get()
 flask_app.config["SECRET_KEY"] = os.environ.get("FLASK_SECRET_KEY")
 
-csrf = CSRFProtect()
-csrf.init_app(flask_app)
+# csrf = CSRFProtect()
+# csrf.init_app(flask_app)
 csrf_guard.install(flask_app)
 
 flask_app.config["SWAGGER"] = {
