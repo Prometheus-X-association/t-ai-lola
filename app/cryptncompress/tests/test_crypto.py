@@ -53,12 +53,11 @@ def test_filetype_bin_to_str_unknowFileType():
     with pytest.raises(errors.FileTypeFunctionError):
         FileType.bin_to_str(b"00000010")
 
-
-def test_filetype_bin_to_str_wrongByteSize():
+@pytest.mark.parametrize("data", [b"1" * 5, b"1" * 9])
+def test_filetype_bin_to_str_wrongByteSize(data):
     # Fail if binary size != 8bits
     with pytest.raises(errors.FileTypeFunctionError):
-        FileType.bin_to_str(b"1"*5)
-        FileType.bin_to_str(b"1"*9)
+        FileType.bin_to_str(data)
 
 
 def test_datafile_int_to_bin():
@@ -72,8 +71,8 @@ def test_datafile_int_to_bin_overflow():
 
 
 def test_datafile_bin_to_int():
-    assert DataFile.bin_to_int(b"\x01"), 1
-    assert DataFile.bin_to_int(b"\x00\x00\x00\x00\x00\x01\xe2@"), 123456
+    assert DataFile.bin_to_int(b"\x01") == 1
+    assert DataFile.bin_to_int(b"\x00\x00\x00\x00\x00\x01\xe2@") == 123456
 
 
 # ---- Encrypt / Decrypt round trip (AES-256-GCM) ----
@@ -131,8 +130,10 @@ def test_tampered_chunk_is_rejected(tmp_path, keypair, monkeypatch):
     enc = tmp_path / "enc"
     Encrypt(pub).encrypt_file("file", src, enc)
     raw = bytearray(enc.read_bytes()); raw[-1] ^= 1; enc.write_bytes(bytes(raw))
+    decryptor = Decrypt(priv)
+    output_file = tmp_path / "out"
     with pytest.raises(errors.DecryptChunkError):
-        Decrypt(priv).decrypt_file(enc, tmp_path / "out")
+        decryptor.decrypt_file(enc, output_file)
 
 
 def test_truncated_file_is_rejected(tmp_path, keypair, monkeypatch):
@@ -143,5 +144,7 @@ def test_truncated_file_is_rejected(tmp_path, keypair, monkeypatch):
     Encrypt(pub).encrypt_file("file", src, enc)
     full = enc.read_bytes()
     enc.write_bytes(full[: -(64 + SymmetricKey.tag_size)])  # drop last chunk
+    decryptor = Decrypt(priv)
+    output_file = tmp_path / "out"
     with pytest.raises(errors.DecryptChunkError):
-        Decrypt(priv).decrypt_file(enc, tmp_path / "out")
+        decryptor.decrypt_file(enc, output_file)
