@@ -202,195 +202,13 @@ class ScenarioController extends LolaController {
          $this->logger->debug('Request data received', ['data_keys' => array_keys($data)]);
 
         if (isset($data["create_button_no_algo"])) {
-             $this->logger->info('Creating scenario without algorithms');
-            unset($data["create_button_no_algo"]);
-            $dataSession = $this->getSession()?->get('create_scenario', []);
-            $dataSession["parameters"] = serialize($data);
-            $this->getSession()?->set('create_scenario', $dataSession);
-
-             $this->logger->debug('Session data prepared', [
-                'dataset_hash' => $dataSession["dataset"]->getHash(),
-                'tag_hash' => $dataSession["tag"]->getHash(),
-                'metascenario_id' => $dataSession["metascenario"]->getId()
-            ]);
-
-            // create the scenario object
-            $scenario = $this->create(
-                    $dataSession["dataset"]->getHash(),
-                    $dataSession["tag"]->getHash(),
-                    unserialize($dataSession["parameters"]),
-                    $dataSession["metascenario"]->getId()
-            );
-
-             $this->logger->info('Scenario created without algorithms', ['scenario_id' => $scenario->getId()]);
-
+            $this->createScenarioWithoutAlgorithms($data);
         } elseif (isset($data["create_button_with_algo_after_edit"])) {
-             $this->logger->info('Creating scenario with algorithms after edit');
-
-            $dataScenario = $this->getSession()->get("edit_scenario");
-            unset($data["create_button_with_algo_after_edit"]);
-
-            // create the scenario object
-            $scenario = $this->create(
-                    $dataScenario["dataset"]->getHash(),
-                    $dataScenario["tag"]->getHash(),
-                    unserialize($dataScenario["parameters"]),
-                    $dataScenario["metascenario"]->getId()
-            );
-
-             $this->logger->info('Scenario created', ['scenario_id' => $scenario->getId()]);
-
-            // handle the algorithms parameters
-            $tabParameters = [];
-            foreach ($data as $param => $value) {
-                list($algorithmHash, $nfVariable, $parameterName) = explode(":", $param);
-                $tabParameters[$algorithmHash][$nfVariable][$parameterName] = $value;
-            }
-
-             $this->logger->debug('Processing algorithms', ['algorithm_count' => count($tabParameters)]);
-
-            foreach ($tabParameters as $algorithmHash => $dataParams) {
-                foreach ($dataParams as $nfVariable => $params) {
-                    // if there is no parameters for algorithm, only selected_algorithm parameters is passed
-                    unset($params["selected_algorithm"]);
-
-                     $this->logger->debug('Creating ScenarioAlgorithm', [
-                        'algorithm_hash' => $algorithmHash,
-                        'nf_variable' => $nfVariable,
-                        'param_count' => count($params)
-                    ]);
-
-                    $scenarioAlgorithm = new ScenarioAlgorithm();
-                    $scenarioAlgorithm->setScenario($scenario);
-                    $scenarioAlgorithm->setAlgorithmVersion($this->getVisibleAlgorithmVersion($algorithmHash));
-                    $scenarioAlgorithm->setNfVariable($nfVariable);
-                    $scenarioAlgorithm->setParametres($params);
-
-                    $this->getEm()->persist($scenarioAlgorithm);
-                    $this->getEm()->flush();
-
-                     $this->logger->info('ScenarioAlgorithm created', [
-                        'scenario_algorithm_id' => $scenarioAlgorithm->getId(),
-                        'nf_variable' => $nfVariable
-                    ]);
-                }
-            }
-
-             $this->logger->info('Scenario with algorithms created successfully', ['scenario_id' => $scenario->getId()]);
-
+            $this->createScenarioWithAlgorithms( $data, "edit_scenario", "create_button_with_algo_after_edit", false);
         } elseif (isset($data["create_button_with_algo"])) {
-             $this->logger->info('Creating scenario with algorithms');
-
-            $dataScenario = $this->getSession()->get("create_scenario");
-            unset($data["create_button_with_algo"]);
-
-            // create the scenario object
-            $scenario = $this->create(
-                    $dataScenario["dataset"]->getHash(),
-                    $dataScenario["tag"]->getHash(),
-                    unserialize($dataScenario["parameters"]),
-                    $dataScenario["metascenario"]->getId()
-            );
-
-             $this->logger->info('Scenario created', ['scenario_id' => $scenario->getId()]);
-             $this->logger->debug('Algorithm data received', ['data' => $data]);
-            // handle the algorithms parameters
-            $tabParameters = [];
-            foreach ($data as $param => $value) {
-                list($algorithmHash, $nfVariable, $parameterName) = explode(":", $param);
-                $tabParameters[$algorithmHash][$nfVariable][$parameterName] = $value;
-            }
-
-             $this->logger->debug('Processing algorithms', ['algorithm_count' => count($tabParameters)]);
-
-            foreach ($tabParameters as $algorithmHash => $dataParams) {
-                foreach ($dataParams as $nfVariable => $params) {
-                    // if there is no parameters for algorithm, only selected_algorithm parameters is passed
-                    unset($params["selected_algorithm"]);
-
-                     $this->logger->debug('Creating ScenarioAlgorithm', [
-                        'algorithm_hash' => $algorithmHash,
-                        'nf_variable' => $nfVariable,
-                        'param_count' => count($params)
-                    ]);
-
-                    $scenarioAlgorithm = new ScenarioAlgorithm();
-                    $scenarioAlgorithm->setScenario($scenario);
-                    $scenarioAlgorithm->setAlgorithmVersion($this->getVisibleAlgorithmVersion($algorithmHash));
-                    $scenarioAlgorithm->setNfVariable($nfVariable);
-                    $scenarioAlgorithm->setParametres($params);
-
-                    $this->getEm()->persist($scenarioAlgorithm);
-                    $this->getEm()->flush();
-
-                     $this->logger->info('ScenarioAlgorithm created', [
-                        'scenario_algorithm_id' => $scenarioAlgorithm->getId(),
-                        'nf_variable' => $nfVariable
-                    ]);
-                }
-            }
-
-             $this->logger->info('Scenario with algorithms created successfully', ['scenario_id' => $scenario->getId()]);
-
+            $this->createScenarioWithAlgorithms( $data, "create_scenario", "create_button_with_algo", true);
         } elseif (isset($data["update_button"])) {
-             $this->logger->info('Updating existing scenario');
-
-            $dataScenario = $this->getSession()->get("edit_scenario");
-            unset($data["update_button"]);
-
-            // update the scenario object
-            $scenario = $this->getScenarioRepository()->find($dataScenario["scenario"]->getId());
-
-             $this->logger->debug('Scenario found for update', ['scenario_id' => $scenario->getId()]);
-
-            $this->update(
-                $dataScenario["dataset"]->getHash(),
-                $dataScenario["tag"]->getHash(),
-                unserialize($dataScenario["parameters"]),
-                $scenario);
-
-             $this->logger->info('Scenario updated', ['scenario_id' => $scenario->getId()]);
-
-            // handle the algorithms parameters
-            $tabParameters = [];
-            foreach ($data as $param => $value) {
-                list($algorithmHash, $nfVariable, $parameterName) = explode(":", $param);
-                $tabParameters[$algorithmHash][$nfVariable][$parameterName] = $value;
-            }
-
-             $this->logger->debug('Processing algorithm updates', ['algorithm_count' => count($tabParameters)]);
-
-            foreach ($tabParameters as $algorithmHash => $dataParams) {
-                foreach ($dataParams as $nfVariable => $params) {
-                    // if there is no parameters for algorithm, only selected_algorithm parameters is passed
-                    unset($params["selected_algorithm"]);
-                    $scenarioAlgorithm = $this->getScenarioAlgorithmRepository()->findBy(['scenario' => $dataScenario["scenario"]->getId()]);
-
-                     $this->logger->debug('Found existing ScenarioAlgorithms', ['count' => count($scenarioAlgorithm)]);
-
-                    foreach ($scenarioAlgorithm as $valeur) {
-                        if ($valeur->getNfVariable() === $nfVariable) {
-                             $this->logger->debug('Updating ScenarioAlgorithm', [
-                                'scenario_algorithm_id' => $valeur->getId(),
-                                'old_algorithm_hash' => $valeur->getAlgorithmVersion()->getHash(),
-                                'new_algorithm_hash' => $algorithmHash,
-                                'nf_variable' => $nfVariable
-                            ]);
-
-                            $valeur->setAlgorithmVersion($this->getVisibleAlgorithmVersion($algorithmHash));
-                            $valeur->setNfVariable($nfVariable);
-                            $valeur->setParametres($params);
-                            $this->getEm()->flush();
-
-                             $this->logger->info('ScenarioAlgorithm updated successfully', [
-                                'scenario_algorithm_id' => $valeur->getId()
-                            ]);
-                        }
-                    }
-                }
-            }
-
-             $this->logger->info('Scenario update completed', ['scenario_id' => $scenario->getId()]);
+            $this->updateScenarioWithAlgorithms($data);
         } else {
              $this->logger->warning('Unknown action in manage method', ['data_keys' => array_keys($data)]);
         }
@@ -398,6 +216,168 @@ class ScenarioController extends LolaController {
          $this->logger->info('Redirecting to scenario index');
         return $this->redirectToRoute("dashboard_scenario_index");
     }
+
+
+    private function createScenarioWithoutAlgorithms(array $data): void
+    {
+        $this->logger->info('Creating scenario without algorithms');
+
+        unset($data["create_button_no_algo"]);
+
+        $dataSession = $this->getSession()?->get('create_scenario', []);
+        $dataSession["parameters"] = serialize($data);
+        $this->getSession()?->set('create_scenario', $dataSession);
+
+        $this->logger->debug('Session data prepared', [
+            'dataset_hash' => $dataSession["dataset"]->getHash(),
+            'tag_hash' => $dataSession["tag"]->getHash(),
+            'metascenario_id' => $dataSession["metascenario"]->getId()
+        ]);
+
+        $scenario = $this->createScenarioFromSession($dataSession);
+
+        $this->logger->info('Scenario created without algorithms', [
+            'scenario_id' => $scenario->getId()
+        ]);
+    }
+
+    private function createScenarioWithAlgorithms(array $data, string $sessionKey, string $buttonKey, bool $logAlgorithmData): void
+    {
+        $this->logger->info($logAlgorithmData ? 'Creating scenario with algorithms' : 'Creating scenario with algorithms after edit');
+
+        $dataScenario = $this->getSession()->get($sessionKey);
+        unset($data[$buttonKey]);
+
+        $scenario = $this->createScenarioFromSession($dataScenario);
+
+        $this->logger->info('Scenario created', ['scenario_id' => $scenario->getId()]);
+
+        if ($logAlgorithmData) {
+            $this->logger->debug('Algorithm data received', ['data' => $data]);
+        }
+
+        $tabParameters = $this->groupAlgorithmParameters($data);
+        $this->logger->debug('Processing algorithms', ['algorithm_count' => count($tabParameters)]);
+
+        $this->persistScenarioAlgorithms($scenario, $tabParameters);
+        $this->logger->info('Scenario with algorithms created successfully',['scenario_id' => $scenario->getId()]);
+    }
+
+    private function createScenarioFromSession(array $dataScenario): Scenario
+    {
+        return $this->create(
+            $dataScenario["dataset"]->getHash(),
+            $dataScenario["tag"]->getHash(),
+            unserialize($dataScenario["parameters"]),
+            $dataScenario["metascenario"]->getId()
+        );
+    }
+
+    private function groupAlgorithmParameters(array $data): array
+    {
+        $tabParameters = [];
+
+        foreach ($data as $param => $value) {
+            list($algorithmHash, $nfVariable, $parameterName) = explode(":", $param);
+            $tabParameters[$algorithmHash][$nfVariable][$parameterName] = $value;
+        }
+
+        return $tabParameters;
+    }
+
+    private function persistScenarioAlgorithms(Scenario $scenario, array $tabParameters): void
+    {
+        foreach ($tabParameters as $algorithmHash => $dataParams) {
+            foreach ($dataParams as $nfVariable => $params) {
+                unset($params["selected_algorithm"]);
+
+                $this->logger->debug('Creating ScenarioAlgorithm', [
+                    'algorithm_hash' => $algorithmHash,
+                    'nf_variable' => $nfVariable,
+                    'param_count' => count($params)
+                ]);
+
+                $scenarioAlgorithm = new ScenarioAlgorithm();
+                $scenarioAlgorithm->setScenario($scenario);
+                $scenarioAlgorithm->setAlgorithmVersion($this->getVisibleAlgorithmVersion($algorithmHash));
+                $scenarioAlgorithm->setNfVariable($nfVariable);
+                $scenarioAlgorithm->setParametres($params);
+
+                $this->getEm()->persist($scenarioAlgorithm);
+                $this->getEm()->flush();
+
+                $this->logger->info('ScenarioAlgorithm created', [
+                    'scenario_algorithm_id' => $scenarioAlgorithm->getId(),
+                    'nf_variable' => $nfVariable
+                ]);
+            }
+        }
+    }
+
+    private function updateScenarioWithAlgorithms(array $data): void
+    {
+        $this->logger->info('Updating existing scenario');
+
+        $dataScenario = $this->getSession()->get("edit_scenario");
+        unset($data["update_button"]);
+
+        $scenario = $this->getScenarioRepository()->find($dataScenario["scenario"]->getId());
+        $this->logger->debug('Scenario found for update', ['scenario_id' => $scenario->getId()]);
+
+        $this->update(
+            $dataScenario["dataset"]->getHash(),
+            $dataScenario["tag"]->getHash(),
+            unserialize($dataScenario["parameters"]),
+            $scenario
+        );
+
+        $this->logger->info('Scenario updated', ['scenario_id' => $scenario->getId()]);
+        $tabParameters = $this->groupAlgorithmParameters($data);
+        $this->logger->debug('Processing algorithm updates', ['algorithm_count' => count($tabParameters)]);
+
+        $this->updateExistingScenarioAlgorithms(
+            $dataScenario["scenario"]->getId(),
+            $tabParameters
+        );
+
+        $this->logger->info('Scenario update completed', ['scenario_id' => $scenario->getId()]);
+    }
+
+    private function updateExistingScenarioAlgorithms(string $scenarioId, array $tabParameters): void
+    {
+        foreach ($tabParameters as $algorithmHash => $dataParams) {
+                foreach ($dataParams as $nfVariable => $params) {
+                    unset($params["selected_algorithm"]);
+
+                    $scenarioAlgorithms = $this->getScenarioAlgorithmRepository()->findBy(['scenario' => $scenarioId]);
+                    $this->logger->debug('Found existing ScenarioAlgorithms', ['count' => count($scenarioAlgorithms)]);
+
+                    foreach ($scenarioAlgorithms as $scenarioAlgorithm) {
+                        if ($scenarioAlgorithm->getNfVariable() !== $nfVariable) {
+                            continue;
+                        }
+
+                        $this->logger->debug('Updating ScenarioAlgorithm', [
+                            'scenario_algorithm_id' => $scenarioAlgorithm->getId(),
+                            'old_algorithm_hash' => $scenarioAlgorithm->getAlgorithmVersion()->getHash(),
+                            'new_algorithm_hash' => $algorithmHash,
+                            'nf_variable' => $nfVariable
+                        ]);
+
+                        $scenarioAlgorithm->setAlgorithmVersion($this->getVisibleAlgorithmVersion($algorithmHash));
+                        $scenarioAlgorithm->setNfVariable($nfVariable);
+                        $scenarioAlgorithm->setParametres($params);
+
+                        $this->getEm()->flush();
+                        $this->logger->info(
+                            'ScenarioAlgorithm updated successfully',
+                            ['scenario_algorithm_id' => $scenarioAlgorithm->getId()]
+                        );
+                    }
+                }
+            }
+    }
+
 
     private function getVisibleAlgorithmVersion(string $algorithmHash): AlgorithmVersion
     {
@@ -411,28 +391,3 @@ class ScenarioController extends LolaController {
     }
 
 }
-
-//        $tagHash = $data["tag_hash"];
-//        $datasetHash = $data["dataset_hash"];
-//        $metascenarioId = $data["metascenario_id"];
-//        unset($data["tag_hash"]);
-//        unset($data["dataset_hash"]);
-//        unset($data["metascenario_id"]);
-//
-//        // in update context we have the scenario id
-//        if(isset($data["scenario_id"])) {
-//            $scenario = $this->getScenarioRepository()->find($data["scenario_id"]);
-//            unset($data["scenario_id"]);
-//        }
-//
-//        if (isset($data["update_button"])) {
-//            unset($data["update_button"]);
-//            $this->update($datasetHash, $tagHash, $data, $scenario);
-//        }
-//        elseif ($data["create_button"]) {
-//            unset($data["create_button"]);
-//            $this->create($datasetHash, $tagHash, $data, $metascenarioId);
-//        }
-//
-//        return $this->redirectToRoute("dashboard_scenario_index");
-
