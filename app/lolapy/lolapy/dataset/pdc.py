@@ -241,52 +241,34 @@ class PdcImporter:
             raise ValueError(f"No token in receiver login response: {resp.text}")
         return self.receiver_token
 
+
+    def _receiver_filename(self, filename: str | None) -> str:
+     # Determine which filename to request from recipient server
+        file_to_get = filename or self.target_filename
+        if file_to_get and file_to_get.strip():
+            return file_to_get.strip()  # Return early if filename is provideв
+        if self.upload_type == "pdc_jwt":
+            file_to_get = "token.jwt"
+
+        # For S3 / descriptor, default to basename of resource (e.g. "xapi4research/test.json" -> "test.json")
+        if self.resource and self.resource.strip():
+            file_to_get = Path(self.resource.strip()).name
+
+        return (file_to_get or "test.json").strip() or "test.json"
+
     def get_from_receiver(self, filename: str | None = None) -> str:
         """Retrieve data JWT or descriptor from receiver service."""
         if not self.receiver_token:
             self.login_receiver()
 
-        # Determine which filename to request from recipient server
-        file_to_get = filename or self.target_filename
-        if not file_to_get or not file_to_get.strip():
-            if self.upload_type == "pdc_jwt":
-                file_to_get = "token.jwt"
-            else:
-                # For S3 / descriptor, default to basename of resource (e.g. "xapi4research/test.json" -> "test.json")
-                if self.resource and self.resource.strip():
-                    file_to_get = Path(self.resource.strip()).name
-                if not file_to_get or not file_to_get.strip():
-                    file_to_get = "test.json"
+        file_to_get = self._receiver_filename(filename)
 
-        file_to_get = file_to_get.strip()
-        url = f"{self.receiver_host}/get?filename={file_to_get}"
         headers = {
             "Content-Type": "plain/txt",
             "Authorization": f"Bearer {self.receiver_token}",
         }
-        logging.info(f"Fetching data from receiver: {url}")
-        resp = requests.get(url, headers=headers, timeout=60)
 
-        # If 404, try intelligent fallbacks
-        if resp.status_code == 404:
-            fallbacks = []
-            if file_to_get != "token.jwt":
-                fallbacks.append("token.jwt")
-            if self.resource:
-                base_name = Path(self.resource.strip()).name
-                if base_name and base_name != file_to_get:
-                    fallbacks.append(base_name)
-            if file_to_get != "test.json":
-                fallbacks.append("test.json")
-
-            for fb in fallbacks:
-                fb_url = f"{self.receiver_host}/get?filename={fb}"
-                logging.info(f"Retrying receiver fetch with fallback filename: {fb_url}")
-                fb_resp = requests.get(fb_url, headers=headers, timeout=60)
-                if fb_resp.status_code == 200:
-                    resp = fb_resp
-                    file_to_get = fb
-                    break
+        resp, file_to_get = self._fetch_receiver_with_fallbacks(file_to_get, headers)
 
         if resp.status_code != 200:
             raise RuntimeError(f"Receiver get failed: HTTP {resp.status_code} - {resp.text}")
@@ -296,6 +278,52 @@ class PdcImporter:
         self.receiver_response_bytes = resp.content
         self.data_jwt = resp.text.strip()
         return self.data_jwt
+
+    def _receiver_fallbacks(self, file_to_get: str) -> list[str]:
+        fallbacks = []
+
+        if file_to_get != "token.jwt":
+            fallbacks.append("token.jwt")
+
+        if self.resource:
+            base_name = Path(self.resource.strip()).name
+            if base_name and base_name != file_to_get:
+                fallbacks.append(base_name)
+
+        if file_to_get != "test.json":
+            fallbacks.append("test.json")
+
+        return fallbacks
+
+    def _fetch_receiver_with_fallbacks(self, file_to_get: str, headers: dict):
+        url = f"{self.receiver_host}/get?filename={file_to_get}"
+
+        logging.info(f"Fetching data from receiver: {url}")
+        resp = requests.get(url, headers=headers, timeout=60)
+
+        if resp.status_code != 404:
+            return resp, file_to_get
+
+        for fallback in self._receiver_fallbacks(file_to_get):
+            fallback_url = f"{self.receiver_host}/get?filename={fallback}"
+            logging.info(f"Retrying receiver fetch with fallback filename: {fallback_url}")
+            fallback_resp = requests.get(fallback_url, headers=headers, timeout=60)
+
+            if fallback_resp.status_code == 200:
+                return fallback_resp, fallback
+
+        return resp, file_to_get
+
+    def _descriptor_url(self) -> str | None:
+        try:
+            content_json = json.loads(self.receiver_response_text)
+        except (json.JSONDecodeError, UnicodeDecodeError, TypeError):
+            return None
+
+        if isinstance(content_json, dict) and isinstance(content_json.get("url"), str):
+            return content_json["url"] or None
+
+        return None
 
     def download_data(self, target_file: Path, progress_callback=None) -> int:
         """
@@ -311,66 +339,27 @@ class PdcImporter:
         target_file.parent.mkdir(parents=True, exist_ok=True)
 
         # Check if the receiver response is a JSON descriptor with an 'url' field (e.g. S3 presigned URL)
-        is_descriptor = False
-        actual_file_url = None
-        try:
-            content_json = json.loads(self.receiver_response_text)
-            if isinstance(content_json, dict) and "url" in content_json and isinstance(content_json["url"], str):
-                is_descriptor = True
-                actual_file_url = content_json["url"]
-        except (json.JSONDecodeError, UnicodeDecodeError, TypeError):
-            pass
+        descriptor_url = self._descriptor_url()
 
         # Case 1: S3 URL descriptor (Inokufu style) or explicit pdc_s3 with descriptor
-        if is_descriptor and actual_file_url:
-            logging.info(f"Downloading dataset from S3 / direct URL: {actual_file_url[:80]}...")
-            resp = requests.get(actual_file_url, stream=True, timeout=120)
+        if descriptor_url:
+            logging.info(f"Downloading dataset from S3 / direct URL: {descriptor_url[:80]}...")
+            resp = requests.get(descriptor_url, stream=True, timeout=120)
             resp.raise_for_status()
 
-            total_length = resp.headers.get("content-length")
-            total_size = int(total_length) if total_length and total_length.isdigit() else None
-            downloaded = 0
-            last_reported = -1.0
-
-            with open(target_file, "wb") as f:
-                for chunk in resp.iter_content(chunk_size=65536):
-                    if chunk:
-                        f.write(chunk)
-                        downloaded += len(chunk)
-                        if total_size and progress_callback:
-                            fraction = downloaded / total_size
-                            if fraction - last_reported >= 0.02 or fraction >= 1.0:
-                                progress_callback(min(1.0, fraction))
-                                last_reported = fraction
-
-            if progress_callback:
-                progress_callback(1.0)
-
-            self._post_process_file(target_file)
-            return downloaded
+            return self._save_streamed_response(resp, target_file, progress_callback, chunk_size=65536)
 
         # Case 2: pdc_s3 where receiver directly returns the file contents (binary or plain)
         if self.upload_type == "pdc_s3" and not self._is_likely_jwt(self.data_jwt):
-            logging.info(f"Saving file directly returned from receiver ({len(self.receiver_response_bytes)} bytes)")
-            with open(target_file, "wb") as f:
-                f.write(self.receiver_response_bytes)
-            if progress_callback:
-                progress_callback(1.0)
-            self._post_process_file(target_file)
-            return len(self.receiver_response_bytes)
+            return self._save_receiver_content(target_file, progress_callback, direct_s3=True)
 
         # Case 3: JWT Token (Maskott style)
         payload = decode_jwt_payload(self.data_jwt)
         if not payload or "url" not in payload:
             # Fallback: if not valid JWT payload, but response bytes exist
             if self.receiver_response_bytes and len(self.receiver_response_bytes) > 0:
-                logging.info(f"Treating receiver response as direct content ({len(self.receiver_response_bytes)} bytes)")
-                with open(target_file, "wb") as f:
-                    f.write(self.receiver_response_bytes)
-                if progress_callback:
-                    progress_callback(1.0)
-                self._post_process_file(target_file)
-                return len(self.receiver_response_bytes)
+                return self._save_receiver_content(target_file, progress_callback, direct_s3=False)
+
             raise ValueError(f"Invalid Data JWT: url not found in payload: {payload}")
 
         download_url = payload["url"]
@@ -380,21 +369,46 @@ class PdcImporter:
         resp = requests.get(download_url, headers=headers, stream=True, timeout=120)
         resp.raise_for_status()
 
+        return self._save_streamed_response(resp, target_file, progress_callback, chunk_size=1024 * 1024)
+
+
+    def _save_receiver_content(self, target_file: Path, progress_callback, direct_s3: bool ) -> int:
+        content = self.receiver_response_bytes
+
+        if direct_s3:
+            logging.info(f"Saving file directly returned from receiver ({len(content)} bytes)")
+        else:
+            logging.info(f"Treating receiver response as direct content ({len(content)} bytes)")
+
+        with open(target_file, "wb") as f:
+            f.write(content)
+
+        if progress_callback:
+            progress_callback(1.0)
+
+        self._post_process_file(target_file)
+        return len(content)
+
+    def _save_streamed_response( self, resp, target_file: Path, progress_callback, chunk_size: int,) -> int:
         total_length = resp.headers.get("content-length")
-        total_size = int(total_length) if total_length and total_length.isdigit() else None
+        total_size = ( int(total_length) if total_length and total_length.isdigit() else None)
+
         downloaded = 0
         last_reported = -1.0
 
         with open(target_file, "wb") as f:
-            for chunk in resp.iter_content(chunk_size=1024 * 1024):
-                if chunk:
-                    f.write(chunk)
-                    downloaded += len(chunk)
-                    if total_size and progress_callback:
-                        fraction = downloaded / total_size
-                        if fraction - last_reported >= 0.02 or fraction >= 1.0:
-                            progress_callback(min(1.0, fraction))
-                            last_reported = fraction
+            for chunk in resp.iter_content(chunk_size=chunk_size):
+                if not chunk:
+                    continue
+                f.write(chunk)
+                downloaded += len(chunk)
+
+                if total_size and progress_callback:
+                    fraction = downloaded / total_size
+
+                    if fraction - last_reported >= 0.02 or fraction >= 1.0:
+                        progress_callback(min(1.0, fraction))
+                        last_reported = fraction
 
         if progress_callback:
             progress_callback(1.0)
