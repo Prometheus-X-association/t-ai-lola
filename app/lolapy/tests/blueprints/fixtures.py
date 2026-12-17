@@ -10,7 +10,7 @@ def fixture_flask_app():
         "TESTING": True,
     })
 
-    yield flask_app
+    return flask_app
 
 @pytest.fixture()
 def flask_request_context(fixture_flask_app):
