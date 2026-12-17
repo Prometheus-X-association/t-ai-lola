@@ -37,7 +37,6 @@ def fixture_nf_work_dir(tmp_path_factory):
     return nf_workdir
 
 @pytest.fixture(scope="function")
-@pytest.mark.slow
 def fixture_install_scenario(
     fixture_NEXTFLOW_SCENARIO_DIR, fixture_scenario_hash, fixture_scenario_repository
 ):
