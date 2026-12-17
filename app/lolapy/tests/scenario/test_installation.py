@@ -28,12 +28,13 @@ def test_installation_not_empty(fixture_NEXTFLOW_SCENARIO_DIR, fixture_scenario_
         settings.get().nextflow_scenario_dir = fixture_NEXTFLOW_SCENARIO_DIR
         settings.get().frontend_api_fake = True  # Disable connection to the frontend used after deletion
 
+        scenario_installation = installation.InstallScenario.build(
+                    hash=fixture_scenario_hash,
+                    repository_url=fixture_scenario_repository,
+                    tag_name="master",
+                )
+
         with pytest.raises(errors.InstallationDirNotEmpty):
-            scenario_installation = installation.InstallScenario.build(
-                hash=fixture_scenario_hash,
-                repository_url=fixture_scenario_repository,
-                tag_name="master",
-            )
             scenario_installation.install()
 
 @pytest.mark.usefixtures("fixture_write_full_scenario")
